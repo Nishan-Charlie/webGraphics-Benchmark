@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>WebGL Performance Metrics - Comprehensive Test</title>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        #metrics {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #0f0;
+            background: rgba(0, 0, 0, 0.6);
+            font-family: monospace;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 14px;
+            z-index: 10;
+        }
+
+        .control-group {
+            position: absolute;
+            right: 10px;
+            top: 10px;
+            background: rgba(0, 0, 0, 0.6);
+            color: #fff;
+            padding: 10px;
+            border-radius: 8px;
+            display: grid;
+            gap: 8px;
+            grid-template-columns: auto 1fr;
+            align-items: center;
+            font-family: monospace;
+            width: 300px;
+            z-index: 10;
+        }
+
+        .control-group label {
+            color: #0f0;
+            font-size: 14px;
+            white-space: nowrap;
+        }
+
+        .control-group input[type="range"] {
+            width: 100%;
+        }
+
+        .control-group button,
+        .control-group select {
+            grid-column: 1 / span 2;
+            background: rgba(0, 0, 0, 0.6);
+            color: #0f0;
+            border: 1px solid #0f0;
+            padding: 5px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            outline: none;
+            text-align: center;
+        }
+
+        .control-group button:hover {
+            background: rgba(0, 255, 0, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="metrics">Loading...</div>
+
+    <div class="control-group">
+        <h2>Performance Test Controls</h2>
+
+        <label for="cubeCountRange">Cube Count (0-2000):</label>
+        <input type="range" id="cubeCountRange" min="0" max="2000" value="100" step="50">
+
+        <label for="shaderType">Shader/Material:</label>
+        <select id="shaderType">
+            <option value="standard">Standard (Phong-like)</option>
+            <option value="pbr">PBR (Physically Based)</option>
+            <option value="high_vertex_shader">High-Vertex Shader (Custom)</option>
+        </select>
+
+        <label for="particleRateRange">Particle Rate (0-5000):</label>
+        <input type="range" id="particleRateRange" min="0" max="5000" value="500" step="100">
+
+        <label for="postProcessEffect">Post-Process:</label>
+        <select id="postProcessEffect">
+            <option value="none">None</option>
+            <option value="bloom">Bloom (Heavy)</option>
+            <option value="blur">Blur (Moderate)</option>
+        </select>
+
+        <label for="modelComplexity">Complex Model:</label>
+        <select id="modelComplexity">
+            <option value="low">Low Poly Sphere</option>
+            <option value="high">High Poly Sphere</option>
+        </select>
+
+        <button id="runTest" style="margin-top: 10px;">RUN FULL TEST (30s)</button>
+        <button id="download">Download JSON</button>
+    </div>
+
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script>
+        const canvas = document.getElementById("renderCanvas");
+        const metricsDiv = document.getElementById("metrics");
+        const engine = new BABYLON.Engine(canvas, true);
+        const testDuration = 30; // seconds
+
+        // Global state for scene management
+        let cubeCount = 0;
+        let cubes = [];
+        let highPolyModel = null;
+        let pbrMaterial = null;
+        let standardMaterial = null;
+        let highVertexMaterial = null;
+        let postProcessPipeline = null;
+        let activePostProcess = null;
+
+        // -------------------------------
+        // Scene Creation & Initialization
+        // -------------------------------
+        const createScene = function () {
+            const scene = new BABYLON.Scene(engine);
+            const camera = new BABYLON.ArcRotateCamera("camera", Math.PI / 4, Math.PI / 4, 15, BABYLON.Vector3.Zero(), scene);
+            camera.attachControl(canvas, true);
+            camera.lowerRadiusLimit = 5;
+
+            // Lights
+            new BABYLON.HemisphericLight("light1", new BABYLON.Vector3(0, 1, 0), scene).intensity = 0.5;
+            new BABYLON.DirectionalLight("light2", new BABYLON.Vector3(0.5, -1, -0.5), scene).intensity = 0.5;
+
+            // Materials
+            standardMaterial = new BABYLON.StandardMaterial("standardMat", scene);
+            standardMaterial.diffuseColor = new BABYLON.Color3(0.2, 0.7, 1.0);
+
+            pbrMaterial = new BABYLON.PBRMaterial("pbrMat", scene);
+            pbrMaterial.albedoColor = new BABYLON.Color3(1.0, 0.5, 0.2);
+            pbrMaterial.metallic = 1.0;
+            pbrMaterial.roughness = 0.2;
+
+            // Custom High-Vertex Shader Material (simple position deformation)
+            highVertexMaterial = new BABYLON.ShaderMaterial("highVertexMat", scene, {
+                vertexElement: "custom",
+                fragmentElement: "custom",
+            }, {
+                attributes: ["position", "normal", "uv"],
+                uniforms: ["worldViewProjection", "world", "time"]
+            });
+            // Dummy shader code for demonstration (actual custom shaders are complex)
+            highVertexMaterial.setFragment("void main(void) { gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0); }");
+            highVertexMaterial.setVertex("attribute vec3 position; uniform mat4 worldViewProjection; uniform float time; void main(void) { gl_Position = worldViewProjection * vec4(position.x + sin(time) * 0.1, position.y, position.z, 1.0); }");
+            highVertexMaterial.backFaceCulling = false;
+
+            // Sphere model for shader/model testing
+            highPolyModel = BABYLON.MeshBuilder.CreateSphere("testSphere", { segments: 64, diameter: 2 }, scene);
+            highPolyModel.position.y = 1;
+            highPolyModel.material = standardMaterial; // Default material
+
+            // Smoke/Particle System (Start with minimal settings)
+            const particleSystem = new BABYLON.ParticleSystem("particles", 100, scene);
+            particleSystem.particleTexture = new BABYLON.Texture("https://www.babylonjs-playground.com/textures/cloud.png", scene);
+            particleSystem.emitter = new BABYLON.Vector3(0, 0, 0);
+            particleSystem.emitRate = 0; // Starts off
+            particleSystem.capacity = 5000;
+            particleSystem.gravity = new BABYLON.Vector3(0, 0.5, 0);
+            particleSystem.start();
+
+            return { scene, particleSystem, camera };
+        };
+        const { scene, particleSystem, camera } = createScene();
+
+        // -------------------------------
+        // Dynamic Scene Management
+        // -------------------------------
+        const addCubes = (num) => {
+            const currentCubes = cubes.length;
+            for (let i = 0; i < num; i++) {
+                const index = currentCubes + i;
+                const box = BABYLON.MeshBuilder.CreateBox(`box${index}`, { size: 0.5 }, scene);
+                box.position = new BABYLON.Vector3(
+                    (index % 20) * 2 - 20,
+                    Math.floor(index / 20) * 1.5 - 10,
+                    Math.floor(index / 400) * 2 - 20
+                );
+                box.material = highPolyModel.material; // Inherit the current shader
+                cubes.push(box);
+            }
+            cubeCount = cubes.length;
+        };
+
+        const updateCubes = (targetCount) => {
+            if (targetCount > cubeCount) {
+                addCubes(targetCount - cubeCount);
+            } else if (targetCount < cubeCount) {
+                while (cubeCount > targetCount) {
+                    cubes.pop().dispose();
+                    cubeCount--;
+                }
+            }
+        };
+
+        const updateShader = (shaderType) => {
+            let material;
+            if (shaderType === 'pbr') material = pbrMaterial;
+            else if (shaderType === 'standard') material = standardMaterial;
+            else if (shaderType === 'high_vertex_shader') material = highVertexMaterial;
+            else material = standardMaterial;
+
+            highPolyModel.material = material;
+            cubes.forEach(box => box.material = material);
+        };
+
+        const updateModelComplexity = (complexityType) => {
+            // Dispose the old model
+            highPolyModel.dispose();
+
+            let segments = complexityType === 'high' ? 128 : 32;
+            highPolyModel = BABYLON.MeshBuilder.CreateSphere("testSphere", { segments: segments, diameter: 2 }, scene);
+            highPolyModel.position.y = 1;
+            highPolyModel.material = cubes[0] ? cubes[0].material : standardMaterial; // Reapply the current shader
+        };
+
+        const updatePostProcess = (effectType) => {
+            // Clean up old pipeline
+            if (postProcessPipeline) {
+                scene.postProcessRenderPipelines.pop();
+                postProcessPipeline.dispose();
+                postProcessPipeline = null;
+            }
+
+            if (effectType === 'bloom') {
+                postProcessPipeline = new BABYLON.DefaultRenderingPipeline("defaultPipeline", true, scene, [camera]);
+                postProcessPipeline.bloomEnabled = true;
+                postProcessPipeline.bloomWeight = 1.0; // Heavy bloom
+                activePostProcess = 'Bloom';
+            } else if (effectType === 'blur') {
+                // Simple blur post-process (less complex than bloom pipeline)
+                postProcessPipeline = new BABYLON.PostProcess("Blur", "blur", ["screenSize", "step"], ["textureSampler"], 1.0, camera);
+                // In a real test, you'd load the shader here. For simplicity, we just flag it.
+                activePostProcess = 'Blur';
+            } else {
+                activePostProcess = 'None';
+            }
+        };
+
+
+        // -------------------------------
+        // Render Loop & Animation
+        // -------------------------------
+        let time = 0;
+        scene.registerBeforeRender(() => {
+            // Animation for Basic 3D/Mesh Stress
+            cubes.forEach((box) => {
+                box.rotation.y += 0.01;
+                box.rotation.x += 0.005;
+            });
+            // Animation for Complex Model/Shader Stress
+            highPolyModel.rotation.y += 0.005;
+            if (highVertexMaterial) {
+                highVertexMaterial.setFloat("time", time);
+            }
+            time += 0.02;
+        });
+
+        const renderLoop = () => {
+            // Metric CPU start measurement
+            cpuStart = performance.now();
+
+            // Babylon.js Rendering
+            scene.render();
+
+            // Metric CPU end measurement
+            cpuEnd = performance.now() - cpuStart;
+            totalCpu += cpuEnd;
+            frameCount++;
+            totalFrames++;
+
+            requestAnimationFrame(renderLoop);
+        };
+        requestAnimationFrame(renderLoop);
+
+
+        // -------------------------------
+        // Metrics Collection & Display
+        // -------------------------------
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let totalFrames = 0;
+        let totalCpu = 0;
+        let metricsData = [];
+        let isTesting = false;
+        let cpuStart = 0;
+        let cpuEnd = 0;
+
+        // Update metrics every second
+        setInterval(() => {
+            const now = performance.now();
+            const elapsed = now - lastTime;
+            const fps = (frameCount * 1000) / elapsed || 0;
+            const frameTime = (elapsed / frameCount) || 0;
+            const avgCpu = (totalCpu / frameCount) || 0;
+
+            let memUsage = "N/A";
+            if (performance.memory) {
+                memUsage = (performance.memory.usedJSHeapSize / 1048576).toFixed(2) + " MB";
+            }
+
+            const activeShader = document.getElementById("shaderType").value;
+
+            metricsDiv.innerHTML =
+                `FPS: ${fps.toFixed(1)}<br>` +
+                `Frame Time: ${frameTime.toFixed(2)} ms<br>` +
+                `CPU (JS) Time: ${avgCpu.toFixed(2)} ms/frame<br>` +
+                `-- Scene Complexity --<br>` +
+                `Cubes: ${cubeCount}<br>` +
+                `Particles: ${particleSystem.emitRate}/s<br>` +
+                `Shader: ${activeShader.toUpperCase()}<br>` +
+                `Post-Process: ${activePostProcess || 'None'}<br>` +
+                `Heap Memory: ${memUsage}`;
+
+            if (isTesting) {
+                metricsData.push({
+                    time: now,
+                    cubes: cubeCount,
+                    particlesRate: particleSystem.emitRate,
+                    shader: activeShader,
+                    postProcess: activePostProcess || 'None',
+                    fps: fps.toFixed(1),
+                    frameTime: frameTime.toFixed(2),
+                    cpuTime: avgCpu.toFixed(2),
+                    heap: memUsage,
+                });
+            }
+
+            frameCount = 0;
+            totalCpu = 0;
+            lastTime = now;
+        }, 1000);
+
+        // -------------------------------
+        // Main Test Execution
+        // -------------------------------
+        document.getElementById("runTest").addEventListener("click", () => {
+            if (isTesting) return;
+
+            // 1. Get user selected complexity
+            const targetCubeCount = parseInt(document.getElementById("cubeCountRange").value);
+            const targetShader = document.getElementById("shaderType").value;
+            const targetParticleRate = parseInt(document.getElementById("particleRateRange").value);
+            const targetPostProcess = document.getElementById("postProcessEffect").value;
+            const targetModelComplexity = document.getElementById("modelComplexity").value;
+
+            // 2. Apply complexity settings
+            updateCubes(targetCubeCount);
+            updateShader(targetShader);
+            updatePostProcess(targetPostProcess);
+            updateModelComplexity(targetModelComplexity);
+
+            particleSystem.emitRate = targetParticleRate;
+
+            // Adjust camera for new cube count
+            const cameraRadius = Math.max(15, Math.cbrt(targetCubeCount) * 1.5 * 2);
+            camera.radius = cameraRadius;
+
+            // 3. Start Test
+            metricsData = [];
+            isTesting = true;
+            console.log(`Starting comprehensive test for ${testDuration}s...`);
+
+            // 4. End Test and Revert
+            setTimeout(() => {
+                isTesting = false;
+
+                // Revert to initial/low complexity state
+                updateCubes(100);
+                updateShader('standard');
+                updatePostProcess('none');
+                updateModelComplexity('low');
+                particleSystem.emitRate = 50;
+                camera.radius = 15;
+
+                console.log(`Test complete. ${metricsData.length} records collected. Scene reverted.`);
+            }, testDuration * 1000);
+        });
+
+        // Download Logic
+        const downloadJSON = () => {
+            const json = JSON.stringify(metricsData, null, 2);
+            const blob = new Blob([json], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `webgl_comp_metrics_${new Date().toISOString()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+        };
+        document.getElementById("download").addEventListener("click", downloadJSON);
+
+        // Initial setup to match controls
+        document.getElementById("cubeCountRange").addEventListener("input", () => { updateCubes(parseInt(document.getElementById("cubeCountRange").value)); });
+        document.getElementById("shaderType").addEventListener("change", () => { updateShader(document.getElementById("shaderType").value); });
+        document.getElementById("particleRateRange").addEventListener("input", () => { particleSystem.emitRate = parseInt(document.getElementById("particleRateRange").value); });
+        document.getElementById("postProcessEffect").addEventListener("change", () => { updatePostProcess(document.getElementById("postProcessEffect").value); });
+        document.getElementById("modelComplexity").addEventListener("change", () => { updateModelComplexity(document.getElementById("modelComplexity").value); });
+
+        // Initial scene load: Apply default values from controls
+        scene.executeWhenReady(() => {
+            updateCubes(parseInt(document.getElementById("cubeCountRange").value));
+            updateShader(document.getElementById("shaderType").value);
+            particleSystem.emitRate = parseInt(document.getElementById("particleRateRange").value);
+            updateModelComplexity(document.getElementById("modelComplexity").value);
+        });
+
+        window.addEventListener("resize", () => engine.resize());
+    </script>
+
+    <script id="customVertexShader" type="x-shader/x-vertex">
+        attribute vec3 position;
+        uniform mat4 worldViewProjection;
+        uniform float time;
+        void main(void) {
+            vec3 newPosition = position;
+            newPosition.y += sin(position.x * 5.0 + time) * 0.1; // Simple wave deformation
+            gl_Position = worldViewProjection * vec4(newPosition, 1.0);
+        }
+    </script>
+    <script id="customFragmentShader" type="x-shader/x-fragment">
+        void main(void) {
+            gl_FragColor = vec4(1.0, 0.0, 1.0, 1.0);
+        }
+    </script>
+</body>
+
+</html>

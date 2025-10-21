@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Rotating Cube - Three.js (WebGL)</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background: #000;
+        }
+
+        #stats {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: rgba(0, 0, 0, 0.6);
+            color: #0f0;
+            padding: 10px;
+            font-family: monospace;
+            border-radius: 8px;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="stats">Initializing WebGL...</div>
+
+    <!-- ✅ Load Three.js and Stats.js (global scope, no imports) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.170.0/examples/js/libs/stats.min.js"></script>
+
+    <script>
+        // Initialize Stats.js
+        const stats = new Stats();
+        document.getElementById("stats").replaceWith(stats.dom);
+
+        // Create Scene, Camera, Renderer
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        document.body.appendChild(renderer.domElement);
+
+        // Create Cube
+        const geometry = new THREE.BoxGeometry();
+        const material = new THREE.MeshStandardMaterial({ color: 0x3399ff });
+        const cube = new THREE.Mesh(geometry, material);
+        scene.add(cube);
+
+        // Add Light
+        const light = new THREE.DirectionalLight(0xffffff, 1);
+        light.position.set(3, 3, 5);
+        scene.add(light);
+
+        // Camera position
+        camera.position.z = 3;
+
+        // Animation loop
+        function animate() {
+            requestAnimationFrame(animate);
+            cube.rotation.x += 0.01;
+            cube.rotation.y += 0.02;
+            renderer.render(scene, camera);
+            stats.update();
+        }
+        animate();
+
+        // Handle window resize
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+    </script>
+</body>
+
+</html>

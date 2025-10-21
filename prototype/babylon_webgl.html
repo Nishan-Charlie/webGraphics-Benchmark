@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <title>WebGL Performance Metrics - Babylon.js Cube</title>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            background-color: #111;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        #metrics {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: #0f0;
+            background: rgba(0, 0, 0, 0.6);
+            font-family: monospace;
+            padding: 10px;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+
+        button {
+            background: rgba(0, 0, 0, 0.6);
+            color: #0f0;
+            border: 1px solid #0f0;
+            padding: 5px 10px;
+            border-radius: 4px;
+            font-family: monospace;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: rgba(0, 255, 0, 0.2);
+        }
+    </style>
+</head>
+
+<body>
+    <canvas id="renderCanvas"></canvas>
+    <div id="metrics">Loading...</div>
+    <button id="addCube" style="position:absolute; top:10px; right:10px;">Add Cube</button>
+    <button id="add10Cubes" style="position:absolute; top:40px; right:10px;">Add 10 Cubes</button>
+    <button id="download" style="position:absolute; top:70px; right:10px;">Download JSON</button>
+    <!-- Babylon.js CDN -->
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script>
+        const canvas = document.getElementById("renderCanvas");
+        const metricsDiv = document.getElementById("metrics");
+        // Create the Babylon engine
+        const engine = new BABYLON.Engine(canvas, true);
+        // -------------------------------
+        // Scene setup
+        // -------------------------------
+        const createScene = function () {
+            const scene = new BABYLON.Scene(engine);
+            const camera = new BABYLON.ArcRotateCamera("camera",
+                Math.PI / 4, Math.PI / 4, 4, BABYLON.Vector3.Zero(), scene);
+            camera.attachControl(canvas, true);
+            const light = new BABYLON.HemisphericLight("light",
+                new BABYLON.Vector3(0, 1, 0), scene);
+            light.intensity = 0.9;
+            const material = new BABYLON.StandardMaterial("mat", scene);
+            material.diffuseColor = new BABYLON.Color3(0.2, 0.7, 1.0);
+            return { scene, material };
+        };
+        const { scene, material } = createScene();
+        let cubeCount = 0;
+        let cubes = [];
+        const addCubes = (num) => {
+            for (let i = 0; i < num; i++) {
+                const box = BABYLON.MeshBuilder.CreateBox(`box${cubeCount}`, { size: 1 }, scene);
+                const layer = Math.floor(cubeCount / 100);
+                const row = Math.floor((cubeCount % 100) / 10);
+                const col = cubeCount % 10;
+                box.position = new BABYLON.Vector3(
+                    col * 1.2 - (5 * 1.2) / 2,
+                    row * 1.2 - (5 * 1.2) / 2,
+                    layer * 1.2 - (5 * 1.2) / 2
+                );
+                box.material = material;
+                cubes.push(box);
+                cubeCount++;
+            }
+        };
+        addCubes(1); // Start with one cube
+        // Rotate cubes per frame
+        scene.registerBeforeRender(() => {
+            cubes.forEach((box) => {
+                box.rotation.y += 0.01;
+                box.rotation.x += 0.005;
+            });
+        });
+        // -------------------------------
+        // Metrics Collection
+        // -------------------------------
+        let lastTime = performance.now();
+        let frameCount = 0;
+        let totalFrames = 0;
+        let totalCpu = 0;
+        let startLoad = performance.now();
+        let metricsData = [];
+        // Scene loading time
+        scene.executeWhenReady(() => {
+            const loadEnd = performance.now();
+            console.log("Scene Loading Time:", (loadEnd - startLoad).toFixed(2), "ms");
+        });
+        // For CPU time measurement (approximate)
+        let cpuStart = 0;
+        let cpuEnd = 0;
+        // Update metrics every second
+        setInterval(() => {
+            const now = performance.now();
+            const elapsed = now - lastTime;
+            const fps = (frameCount * 1000) / elapsed || 0;
+            const frameTime = (elapsed / frameCount) || 0;
+            const avgCpu = (totalCpu / frameCount) || 0;
+            // JS heap memory usage (approximate)
+            let memUsage = "N/A";
+            if (performance.memory) {
+                memUsage = (performance.memory.usedJSHeapSize / 1048576).toFixed(2) + " MB";
+            }
+            metricsDiv.innerHTML =
+                `Cubes: ${cubeCount}<br>` +
+                `FPS: ${fps.toFixed(1)}<br>` +
+                `Frame Time: ${frameTime.toFixed(2)} ms<br>` +
+                `CPU (JS) Time: ${avgCpu.toFixed(2)} ms/frame<br>` +
+                `Heap Memory: ${memUsage}<br>` +
+                `Total Frames: ${totalFrames}`;
+            metricsData.push({
+                time: now,
+                cubes: cubeCount,
+                fps: fps.toFixed(1),
+                frameTime: frameTime.toFixed(2),
+                cpuTime: avgCpu.toFixed(2),
+                heap: memUsage,
+                totalFrames: totalFrames
+            });
+            console.log(`Cubes: ${cubeCount}, FPS: ${fps.toFixed(1)}, FrameTime: ${frameTime.toFixed(2)} ms, CPUTime: ${avgCpu.toFixed(2)} ms, Heap: ${memUsage}`);
+            frameCount = 0;
+            totalCpu = 0;
+            lastTime = now;
+        }, 1000);
+        // -------------------------------
+        // Render Loop
+        // -------------------------------
+        const renderLoop = () => {
+            frameCount++;
+            totalFrames++;
+            cpuStart = performance.now();
+            scene.render();
+            cpuEnd = performance.now() - cpuStart;
+            totalCpu += cpuEnd;
+            requestAnimationFrame(renderLoop);
+        };
+        requestAnimationFrame(renderLoop);
+        // Handle window resize
+        window.addEventListener("resize", () => {
+            engine.resize();
+        });
+        // Button event listeners
+        document.getElementById("addCube").addEventListener("click", () => addCubes(1));
+        document.getElementById("add10Cubes").addEventListener("click", () => addCubes(10));
+        const downloadJSON = () => {
+            const json = JSON.stringify(metricsData, null, 2);
+            const blob = new Blob([json], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = "metrics.json";
+            a.click();
+            URL.revokeObjectURL(url);
+        };
+        document.getElementById("download").addEventListener("click", downloadJSON);
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Web Graphics Benchmark</title>
+    <style>
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            margin: 0;
+            padding: 10px;
+            background-color: #f0f0f0;
+            color: #333;
+        }
+
+        h1 {
+            text-align: center;
+            color: #222;
+        }
+
+        #controls {
+            background: #fff;
+            padding: 10px;
+            border-radius: 8px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+            margin: 0 auto 10px auto;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
+            align-items: center;
+            justify-content: center;
+            max-width: 900px;
+        }
+
+        #controls>select,
+        #controls>button {
+            padding: 8px 12px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+
+        #controls>button {
+            cursor: pointer;
+            background-color: #007bff;
+            color: white;
+            border: none;
+            transition: background-color 0.2s;
+        }
+
+        #controls>button:hover {
+            background-color: #0056b3;
+        }
+
+        #controls>button:disabled {
+            background-color: #ccc;
+            cursor: not-allowed;
+        }
+
+        #stats {
+            margin: 10px auto;
+            font-size: 16px;
+            font-weight: bold;
+            text-align: center;
+            max-width: 900px;
+        }
+
+        #download-link {
+            display: none;
+            /* Changed to none initially */
+            margin: 10px auto;
+            font-size: 14px;
+            background-color: #28a745;
+            color: white;
+            padding: 8px 12px;
+            text-decoration: none;
+            border-radius: 4px;
+            text-align: center;
+            width: fit-content;
+            transition: background-color 0.2s;
+        }
+
+        #download-link:hover {
+            background-color: #218838;
+        }
+
+        #render-canvas {
+            width: 100%;
+            height: 85vh;
+            display: block;
+            background: #808080;
+            border-radius: 8px;
+            margin: 0 auto;
+            max-width: 1200px;
+        }
+
+        /* Metrics Overlay Styles */
+        #metrics-overlay {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(0, 0, 0, 0.8);
+            color: #00ff00;
+            padding: 15px;
+            border-radius: 8px;
+            font-family: 'Courier New', monospace;
+            font-size: 14px;
+            z-index: 1000;
+            min-width: 200px;
+            border: 1px solid #00ff00;
+            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.3);
+        }
+
+        #metrics-overlay h3 {
+            margin: 0 0 10px 0;
+            color: #00ff00;
+            font-size: 16px;
+            text-align: center;
+            border-bottom: 1px solid #00ff00;
+            padding-bottom: 5px;
+        }
+
+        #metrics-grid {
+            display: grid;
+            gap: 5px;
+        }
+
+        .metric-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 2px 0;
+        }
+
+        .metric-label {
+            color: #cccccc;
+            font-weight: bold;
+        }
+
+        .metric-value {
+            color: #00ff00;
+            font-weight: bold;
+            text-align: right;
+            min-width: 60px;
+        }
+
+        /* Hide overlay initially */
+        #metrics-overlay {
+            display: none;
+        }
+    </style>
+
+    <!-- CRITICAL: Import Map for Three.js modules -->
+    <script type="importmap">
+    {
+        "imports": {
+            "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+            "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/",
+            "three/addons/controls/OrbitControls.js": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/controls/OrbitControls.js",
+            "three/addons/loaders/GLTFLoader.js": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/loaders/GLTFLoader.js"
+        }
+    }
+    </script>
+
+    <!-- Babylon.js Libraries (loaded globally) -->
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/babylon.webgpu.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+    <script src="https://cdn.babylonjs.com/cannon.js"></script>
+
+</head>
+
+<body>
+
+    <h1>Web Graphics Benchmark Tool 🔬</h1>
+
+    <div id="controls">
+        <select id="select-library" aria-label="Select 3D Library">
+            <option value="three">Three.js</option>
+            <option value="babylon">Babylon.js</option>
+        </select>
+        <select id="select-api" aria-label="Select Graphics API">
+            <option value="webgl">WebGL</option>
+            <option value="webgpu">WebGPU</option>
+        </select>
+        <select id="select-simulation" aria-label="Select Simulation">
+            <option value="cube">1. Basic Cube</option>
+            <option value="textures">2. Maps (Diffuse, Normal)</option>
+            <option value="pbr">3. PBR Materials</option>
+            <option value="particles">5. Physics Particles</option>
+            <option value="post_fx">6. Post-Processing (Bloom)</option>
+            <option value="complex">7. Complex Scene</option>
+        </select>
+        <label for="averaging-period">Avg Period (sec):</label>
+        <input type="number" id="averaging-period" value="2" min="1" max="10" step="0.5" style="width: 80px;">
+        <label for="complexity-speed">Complexity Speed:</label>
+        <select id="complexity-speed" style="width: 120px;">
+            <option value="slow">Slow (5s)</option>
+            <option value="normal" selected>Normal (2s)</option>
+            <option value="fast">Fast (1s)</option>
+            <option value="very-fast">Very Fast (0.5s)</option>
+        </select>
+        <button id="button-toggle-collision" style="background-color: #6c757d; color: white;">Collision: OFF</button>
+        <button id="button-toggle-physics" style="background-color: #6c757d; color: white;">Physics: OFF</button>
+        <button id="button-start-test">Start Test</button>
+        <button id="button-stop-test" disabled>Stop Test</button>
+    </div>
+
+    <div id="stats">
+        Live FPS: <span id="fps-counter">...</span>
+    </div>
+
+    <a id="download-link">Download Results (JSON)</a>
+
+    <canvas id="render-canvas"></canvas>
+
+    <!-- Metrics Overlay -->
+    <div id="metrics-overlay">
+        <div id="metrics-content">
+            <h3>Performance Metrics</h3>
+            <div id="metrics-grid">
+                <div class="metric-item">
+                    <span class="metric-label">FPS:</span>
+                    <span class="metric-value" id="overlay-fps">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Frame Time:</span>
+                    <span class="metric-value" id="overlay-frame-time">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Memory:</span>
+                    <span class="metric-value" id="overlay-memory">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Objects:</span>
+                    <span class="metric-value" id="overlay-objects">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Avg Period:</span>
+                    <span class="metric-value" id="overlay-period">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Complexity:</span>
+                    <span class="metric-value" id="overlay-complexity">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Collision:</span>
+                    <span class="metric-value" id="overlay-collision">--</span>
+                </div>
+                <div class="metric-item">
+                    <span class="metric-label">Physics:</span>
+                    <span class="metric-value" id="overlay-physics">--</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- CRITICAL: Load main.js as a module at the end of the body -->
+    <script type="module" src="main.js"></script>
+
+</body>
+
+</html>
